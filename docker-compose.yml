@@ -1,0 +1,17 @@
+services:
+  ggone-api:
+    build: .
+    container_name: ggone-api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      DATABASE_URL: sqlite:////app/data/portal.db
+      UPLOAD_DIR: /app/uploads
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "1803", "--root-path", "/ggone-api", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    ports:
+      - "127.0.0.1:8111:1803"
+    volumes:
+      - ./data:/app/data          # database survives deploys
+      - ./uploads:/app/uploads    # card pictures survive deploys

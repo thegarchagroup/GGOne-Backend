@@ -1,0 +1,38 @@
+"""App settings, read once from environment variables / .env."""
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+
+def _list(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+class Settings:
+    # Database: SQLite by default; set e.g. postgresql+psycopg2://user:pass@host/db for Postgres
+    DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'data' / 'portal.db'}")
+
+    # JWT
+    JWT_SECRET: str = os.getenv("JWT_SECRET", "dev-only-secret-change-me-in-production-0123456789")
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "720"))  # 12 h
+
+    # First admin, created on startup only if no admin exists yet
+    ADMIN_USERNAME: str = os.getenv("ADMIN_USERNAME", "admin")
+    ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "Admin@123")
+    ADMIN_EMAIL: str = os.getenv("ADMIN_EMAIL", "")
+
+    # Uploaded card pictures
+    UPLOAD_DIR: Path = Path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")))
+    UPLOAD_URL_PREFIX: str = "/uploads"
+    MAX_UPLOAD_MB: int = int(os.getenv("MAX_UPLOAD_MB", "5"))
+
+    CORS_ORIGINS: list[str] = _list(os.getenv("CORS_ORIGINS", "*"))
+    PORT: int = int(os.getenv("PORT", "1803"))
+
+
+settings = Settings()
