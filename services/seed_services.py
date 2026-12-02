@@ -2,12 +2,12 @@
 
 Safe to run on every start: it only adds what is missing and never overwrites admin edits.
 """
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from auth.security import hash_password
 from db.database import Base, SessionLocal, engine
-from models import Department, Service, User
+from models import Department, Service, ServiceLink, User
 from utils.config import settings
 from utils.validators import slugify
 
@@ -40,6 +40,21 @@ EXAMPLE_SERVICES = [
 def ensure_tables() -> None:
     import models  # noqa: F401  (registers models on Base)
     Base.metadata.create_all(bind=engine)
+    _upgrade_existing_db()
+
+
+def _upgrade_existing_db() -> None:
+    """Brings a database made by an earlier version up to date. Safe to run every start."""
+    cols = {c["name"] for c in inspect(engine).get_columns("services")}
+    if "admin_only" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE services ADD COLUMN admin_only BOOLEAN NOT NULL DEFAULT FALSE"))
+    # Services from before multi-link cards had a single URL: turn it into their first link
+    with SessionLocal() as db:
+        for svc in db.scalars(select(Service).where(~Service.links.any())):
+            if svc.url:
+                svc.links = [ServiceLink(kind="property", url=svc.url, sort_order=0)]
+        db.commit()
 
 
 def _seed_admin(db: Session) -> None:
@@ -67,7 +82,8 @@ def _seed_services(db: Session) -> None:
     for i, (dept_name, name, desc, url) in enumerate(EXAMPLE_SERVICES):
         dept = by_name.get(dept_name)
         if dept:
-            db.add(Service(department_id=dept.id, name=name, description=desc, url=url, sort_order=i))
+            db.add(Service(department_id=dept.id, name=name, description=desc, url=url, sort_order=i,
+                           links=[ServiceLink(kind="property", url=url, sort_order=0)]))
 
 
 def run() -> None:

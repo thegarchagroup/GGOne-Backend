@@ -34,3 +34,15 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     if not user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return user
+
+
+def is_admin_viewer(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> bool:
+    """For open pages: True when a valid admin token is sent, otherwise False (never raises)."""
+    if creds is None:
+        return False
+    user_id = decode_access_token(creds.credentials)
+    user = db.get(User, user_id) if user_id is not None else None
+    return bool(user and user.is_active and user.is_admin)
