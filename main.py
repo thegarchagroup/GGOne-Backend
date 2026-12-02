@@ -15,6 +15,19 @@ from utils.config import settings
 
 app = FastAPI(title="Hotel Department Portal")
 
+from fastapi import Request
+from fastapi.responses import JSONResponse
+import traceback
+
+@app.exception_handler(Exception)
+async def show_error(request: Request, exc: Exception):
+    # TEMPORARY: shows the real error instead of "Internal Server Error". Remove after fixing.
+    traceback.print_exc()
+    return JSONResponse(status_code=500, content={
+        "error": f"{type(exc).__name__}: {exc}",
+        "where": traceback.format_exc().strip().splitlines()[-6:],
+    })
+
 
 app.add_middleware(
     CORSMiddleware,
