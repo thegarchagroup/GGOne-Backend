@@ -31,6 +31,9 @@ class Settings:
     UPLOAD_URL_PREFIX: str = "/uploads"
     MAX_UPLOAD_MB: int = int(os.getenv("MAX_UPLOAD_MB", "5"))
 
+    # Encryption key for saved logins (Admin → Logins). Optional; falls back to one derived from JWT_SECRET.
+    CREDENTIALS_KEY: str = os.getenv("CREDENTIALS_KEY", "")
+
     CORS_ORIGINS: list[str] = _list(os.getenv("CORS_ORIGINS", "*"))
     PORT: int = int(os.getenv("PORT", "1803"))
 
