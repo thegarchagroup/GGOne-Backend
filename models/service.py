@@ -18,6 +18,11 @@ class Service(Base):
     # "embed": shown inside the portal (iframe) | "same_tab": the browser navigates to it
     open_mode: Mapped[str] = mapped_column(String(20), default="embed")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # The public panel on the card (title, the line under it, button text) and its colour
+    public_title: Mapped[str] = mapped_column(String(150), default="")
+    public_subtitle: Mapped[str] = mapped_column(String(300), default="")
+    public_button: Mapped[str] = mapped_column(String(60), default="")
+    accent: Mapped[str] = mapped_column(String(20), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)   # False = hidden from the portal
     admin_only: Mapped[bool] = mapped_column(Boolean, default=False)  # no longer used; kept so older databases still match
 

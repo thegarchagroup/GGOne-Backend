@@ -21,12 +21,15 @@ class ServiceLinkIn(BaseModel):
 
 
 def check_link_set(links: list[ServiceLinkIn]) -> list[ServiceLinkIn]:
-    """Every service needs its open view (one or more hotel tiles) and exactly one back-end link."""
-    if not any(l.kind == "property" for l in links):
-        raise ValueError("Add at least one open-view link")
+    """Every service has exactly two links: the public view and the back end."""
+    if sum(l.kind == "property" for l in links) != 1:
+        raise ValueError("Add exactly one public link")
     if sum(l.kind == "backend" for l in links) != 1:
         raise ValueError("Add exactly one back-end link")
     return links
+
+
+Accent = Literal["", "navy", "brown", "green", "burgundy", "slate", "plum", "teal"]
 
 
 class ServiceLinkOut(BaseModel):
@@ -51,6 +54,10 @@ class ServiceOut(BaseModel):
     open_mode: str
     sort_order: int
     is_active: bool
+    public_title: str = ""
+    public_subtitle: str = ""
+    public_button: str = ""
+    accent: str = ""
     links: list[ServiceLinkOut] = []
 
 
@@ -62,7 +69,11 @@ class ServiceCreate(BaseModel):
     open_mode: OpenMode = "embed"
     sort_order: int = 0
     is_active: bool = True
-    links: list[ServiceLinkIn] = Field(min_length=2, max_length=20)
+    public_title: str = Field(default="", max_length=150)
+    public_subtitle: str = Field(default="", max_length=300)
+    public_button: str = Field(default="", max_length=60)
+    accent: Accent = ""
+    links: list[ServiceLinkIn] = Field(min_length=2, max_length=2)
 
     @field_validator("links")
     @classmethod
@@ -79,7 +90,11 @@ class ServiceUpdate(BaseModel):
     open_mode: OpenMode | None = None
     sort_order: int | None = None
     is_active: bool | None = None
-    links: list[ServiceLinkIn] | None = Field(default=None, min_length=2, max_length=20)
+    public_title: str | None = Field(default=None, max_length=150)
+    public_subtitle: str | None = Field(default=None, max_length=300)
+    public_button: str | None = Field(default=None, max_length=60)
+    accent: Accent | None = None
+    links: list[ServiceLinkIn] | None = Field(default=None, min_length=2, max_length=2)
 
     @field_validator("links")
     @classmethod

@@ -46,9 +46,17 @@ def ensure_tables() -> None:
 def _upgrade_existing_db() -> None:
     """Brings a database made by an earlier version up to date. Safe to run every start."""
     cols = {c["name"] for c in inspect(engine).get_columns("services")}
-    if "admin_only" not in cols:
-        with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE services ADD COLUMN admin_only BOOLEAN NOT NULL DEFAULT FALSE"))
+    new_cols = {
+        "admin_only": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "public_title": "VARCHAR(150) NOT NULL DEFAULT ''",
+        "public_subtitle": "VARCHAR(300) NOT NULL DEFAULT ''",
+        "public_button": "VARCHAR(60) NOT NULL DEFAULT ''",
+        "accent": "VARCHAR(20) NOT NULL DEFAULT ''",
+    }
+    with engine.begin() as conn:
+        for name, ddl in new_cols.items():
+            if name not in cols:
+                conn.execute(text(f"ALTER TABLE services ADD COLUMN {name} {ddl}"))
     # Services from before multi-link cards had a single URL: turn it into their first link
     with SessionLocal() as db:
         for svc in db.scalars(select(Service).where(~Service.links.any())):
