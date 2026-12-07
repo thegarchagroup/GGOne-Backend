@@ -1,106 +1,95 @@
-"""Service (linked web app) CRUD and what the portal shows to visitors vs. admins."""
+"""Department CRUD and public listing (the portal is open: no per-user access)."""
 from fastapi import HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
-from models import Department, Service, ServiceLink
-from schemas.service_schemas import ServiceCreate, ServiceLinkIn, ServiceLinkOut, ServiceOut, ServiceUpdate
-from services import department_services, upload_services
+from models import Department, Service
+from schemas.department_schemas import DepartmentCreate, DepartmentOut, DepartmentUpdate
+from services import upload_services
+from utils.validators import slugify
 
 
-def to_out(svc: Service, show_admin_only: bool = True) -> ServiceOut:
-    """`show_admin_only=False` (visitors) drops links marked admin-only."""
-    out = ServiceOut.model_validate(svc)
-    out.department_name = svc.department.name if svc.department else ""
-    out.links = [ServiceLinkOut.model_validate(l) for l in svc.links if show_admin_only or not l.admin_only]
+def to_out(db: Session, dept: Department, active_services_only: bool) -> DepartmentOut:
+    """service_count counts what the viewer will actually see on the department page."""
+    svc_stmt = select(func.count(Service.id)).where(Service.department_id == dept.id)
+    if active_services_only:
+        svc_stmt = svc_stmt.where(Service.is_active.is_(True))
+    out = DepartmentOut.model_validate(dept)
+    out.service_count = db.scalar(svc_stmt) or 0
     return out
 
 
-def _with_relations(stmt):
-    return stmt.options(joinedload(Service.department), selectinload(Service.links))
-
-
-def list_portal_services(db: Session, dept_id: int, is_admin: bool) -> list[Service]:
-    """Active services of an active department. Admin-only services are included only for admins."""
-    department_services.get_public_department(db, dept_id)
-    stmt = _with_relations(select(Service)).where(Service.department_id == dept_id, Service.is_active.is_(True))
-    if not is_admin:
-        stmt = stmt.where(Service.admin_only.is_(False))
-    return list(db.scalars(stmt.order_by(Service.sort_order, Service.name)))
-
-
-def list_all(db: Session, department_id: int | None = None) -> list[Service]:
-    stmt = _with_relations(select(Service)).join(Department).order_by(
-        Department.sort_order, Service.sort_order, Service.name)
-    if department_id:
-        stmt = stmt.where(Service.department_id == department_id)
+def list_departments(db: Session, include_hidden: bool = False) -> list[Department]:
+    """Everyone sees every active department; the admin console also sees hidden ones."""
+    stmt = select(Department).order_by(Department.sort_order, Department.name)
+    if not include_hidden:
+        stmt = stmt.where(Department.is_active.is_(True))
     return list(db.scalars(stmt))
 
 
-def get_service(db: Session, service_id: int) -> Service:
-    svc = db.get(Service, service_id)
-    if not svc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Service not found")
-    return svc
+def get_department(db: Session, dept_id: int) -> Department:
+    dept = db.get(Department, dept_id)
+    if not dept:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Department not found")
+    return dept
 
 
-def get_portal_service(db: Session, service_id: int, is_admin: bool) -> Service:
-    svc = get_service(db, service_id)
-    if not svc.is_active or not svc.department.is_active or (svc.admin_only and not is_admin):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Service not found")
-    return svc
+def get_public_department(db: Session, dept_id: int) -> Department:
+    """A department as the open portal sees it: hidden ones don't exist."""
+    dept = get_department(db, dept_id)
+    if not dept.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Department not found")
+    return dept
 
 
-def _build_links(links: list[ServiceLinkIn]) -> list[ServiceLink]:
-    return [
-        ServiceLink(kind=l.kind, code=l.code.strip().upper(), label=l.label.strip(), url=l.url,
-                    admin_only=l.admin_only, sort_order=i)
-        for i, l in enumerate(links)
-    ]
+def _ensure_name_free(db: Session, name: str, exclude_id: int | None = None):
+    stmt = select(Department.id).where(
+        (func.lower(Department.name) == name.lower()) | (Department.slug == slugify(name))
+    )
+    if exclude_id:
+        stmt = stmt.where(Department.id != exclude_id)
+    if db.scalar(stmt):
+        raise HTTPException(status.HTTP_409_CONFLICT, "A department with this name already exists")
 
 
-def _sync_primary_url(svc: Service) -> None:
-    svc.url = svc.links[0].url if svc.links else ""
-
-
-def create_service(db: Session, data: ServiceCreate) -> Service:
-    department_services.get_department(db, data.department_id)
-    fields = data.model_dump(exclude={"links"})
-    svc = Service(**fields)
-    svc.name, svc.description = svc.name.strip(), svc.description.strip()
-    svc.image_url = svc.image_url or None
-    svc.links = _build_links(data.links)
-    _sync_primary_url(svc)
-    db.add(svc)
+def create_department(db: Session, data: DepartmentCreate) -> Department:
+    name = data.name.strip()
+    _ensure_name_free(db, name)
+    dept = Department(
+        name=name, slug=slugify(name), description=data.description.strip(),
+        image_url=data.image_url or None, sort_order=data.sort_order, is_active=data.is_active,
+    )
+    db.add(dept)
     db.commit()
-    db.refresh(svc)
-    return svc
+    db.refresh(dept)
+    return dept
 
 
-def update_service(db: Session, service_id: int, data: ServiceUpdate) -> Service:
-    svc = get_service(db, service_id)
-    fields = data.model_dump(exclude_unset=True, exclude={"links"})
-    if fields.get("department_id") is not None:
-        department_services.get_department(db, fields["department_id"])
-    if "image_url" in fields:
-        new_img = fields.pop("image_url") or None
-        if new_img != svc.image_url:
-            upload_services.delete_if_local(svc.image_url)
-            svc.image_url = new_img
-    for key, value in fields.items():
-        if value is not None:
-            setattr(svc, key, value.strip() if isinstance(value, str) and key in ("name", "description") else value)
-    if data.links is not None:
-        svc.links = _build_links(data.links)
-        _sync_primary_url(svc)
+def update_department(db: Session, dept_id: int, data: DepartmentUpdate) -> Department:
+    dept = get_department(db, dept_id)
+    fields = data.model_dump(exclude_unset=True)
+    if fields.get("name"):
+        name = fields["name"].strip()
+        _ensure_name_free(db, name, exclude_id=dept.id)
+        dept.name, dept.slug = name, slugify(name)
+    if "image_url" in fields and fields["image_url"] != dept.image_url:
+        upload_services.delete_if_local(dept.image_url)
+        dept.image_url = fields["image_url"] or None
+    if fields.get("description") is not None:
+        dept.description = fields["description"].strip()
+    for key in ("sort_order", "is_active"):
+        if fields.get(key) is not None:
+            setattr(dept, key, fields[key])
     db.commit()
-    db.refresh(svc)
-    return svc
+    db.refresh(dept)
+    return dept
 
 
-def delete_service(db: Session, service_id: int) -> None:
-    svc = get_service(db, service_id)
-    img = svc.image_url
-    db.delete(svc)
+def delete_department(db: Session, dept_id: int) -> None:
+    """Deletes the department and its services."""
+    dept = get_department(db, dept_id)
+    images = [dept.image_url] + [s.image_url for s in dept.services]
+    db.delete(dept)
     db.commit()
-    upload_services.delete_if_local(img)
+    for img in images:
+        upload_services.delete_if_local(img)

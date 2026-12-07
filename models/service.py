@@ -18,9 +18,8 @@ class Service(Base):
     # "embed": shown inside the portal (iframe) | "same_tab": the browser navigates to it
     open_mode: Mapped[str] = mapped_column(String(20), default="embed")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
-    # Visibility: is_active=False hides it from everyone; admin_only=True shows it only to signed-in admins
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    admin_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)   # False = hidden from the portal
+    admin_only: Mapped[bool] = mapped_column(Boolean, default=False)  # no longer used; kept so older databases still match
 
     department = relationship("Department", back_populates="services")
     links = relationship(

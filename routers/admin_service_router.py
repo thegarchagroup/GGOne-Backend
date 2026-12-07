@@ -11,7 +11,7 @@ router = APIRouter(prefix="/admin/services", tags=["Admin · Services"])
 
 
 def _visibility(svc) -> str:
-    return "hidden" if not svc.is_active else "admin only" if svc.admin_only else "public"
+    return "shown" if svc.is_active else "hidden"
 
 
 @router.get("", response_model=list[ServiceOut])
@@ -31,7 +31,7 @@ def create_service(body: ServiceCreate, db: Session = Depends(get_db), admin: Us
 def update_service(service_id: int, body: ServiceUpdate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     svc = service_services.update_service(db, service_id, body)
     details = activity_services.changed_fields(body)
-    if {"is_active", "admin_only"} & body.model_fields_set:
+    if "is_active" in body.model_fields_set:
         details += f" · now {_visibility(svc)}"
     activity_services.log(db, admin, "updated", "service", svc.name, details)
     return service_services.to_out(svc)

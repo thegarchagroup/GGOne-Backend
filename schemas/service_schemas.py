@@ -13,12 +13,20 @@ class ServiceLinkIn(BaseModel):
     code: str = Field(default="", max_length=10)
     label: str = Field(default="", max_length=150)
     url: str
-    admin_only: bool = False
 
     @field_validator("url")
     @classmethod
     def _check_url(cls, v):
         return validate_http_url(v)
+
+
+def check_link_set(links: list[ServiceLinkIn]) -> list[ServiceLinkIn]:
+    """Every service needs its open view (one or more hotel tiles) and exactly one back-end link."""
+    if not any(l.kind == "property" for l in links):
+        raise ValueError("Add at least one open-view link")
+    if sum(l.kind == "backend" for l in links) != 1:
+        raise ValueError("Add exactly one back-end link")
+    return links
 
 
 class ServiceLinkOut(BaseModel):
@@ -28,7 +36,6 @@ class ServiceLinkOut(BaseModel):
     code: str
     label: str
     url: str
-    admin_only: bool
     sort_order: int
 
 
@@ -44,7 +51,6 @@ class ServiceOut(BaseModel):
     open_mode: str
     sort_order: int
     is_active: bool
-    admin_only: bool
     links: list[ServiceLinkOut] = []
 
 
@@ -56,8 +62,12 @@ class ServiceCreate(BaseModel):
     open_mode: OpenMode = "embed"
     sort_order: int = 0
     is_active: bool = True
-    admin_only: bool = False
-    links: list[ServiceLinkIn] = Field(min_length=1, max_length=20)
+    links: list[ServiceLinkIn] = Field(min_length=2, max_length=20)
+
+    @field_validator("links")
+    @classmethod
+    def _check_links(cls, v):
+        return check_link_set(v)
 
 
 class ServiceUpdate(BaseModel):
@@ -69,5 +79,9 @@ class ServiceUpdate(BaseModel):
     open_mode: OpenMode | None = None
     sort_order: int | None = None
     is_active: bool | None = None
-    admin_only: bool | None = None
-    links: list[ServiceLinkIn] | None = Field(default=None, min_length=1, max_length=20)
+    links: list[ServiceLinkIn] | None = Field(default=None, min_length=2, max_length=20)
+
+    @field_validator("links")
+    @classmethod
+    def _check_links(cls, v):
+        return None if v is None else check_link_set(v)

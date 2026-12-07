@@ -9,13 +9,11 @@ from services import upload_services
 from utils.validators import slugify
 
 
-def to_out(db: Session, dept: Department, active_services_only: bool, include_admin_only: bool = True) -> DepartmentOut:
+def to_out(db: Session, dept: Department, active_services_only: bool) -> DepartmentOut:
     """service_count counts what the viewer will actually see on the department page."""
     svc_stmt = select(func.count(Service.id)).where(Service.department_id == dept.id)
     if active_services_only:
         svc_stmt = svc_stmt.where(Service.is_active.is_(True))
-    if not include_admin_only:
-        svc_stmt = svc_stmt.where(Service.admin_only.is_(False))
     out = DepartmentOut.model_validate(dept)
     out.service_count = db.scalar(svc_stmt) or 0
     return out
