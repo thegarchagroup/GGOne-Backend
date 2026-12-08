@@ -21,11 +21,11 @@ class ServiceLinkIn(BaseModel):
 
 
 def check_link_set(links: list[ServiceLinkIn]) -> list[ServiceLinkIn]:
-    """Every service has exactly two links: the public view and the back end."""
-    if sum(l.kind == "property" for l in links) != 1:
-        raise ValueError("Add exactly one public link")
-    if sum(l.kind == "backend" for l in links) != 1:
-        raise ValueError("Add exactly one back-end link")
+    """A service has a public link, a back-end link, or both (at most one of each)."""
+    if sum(l.kind == "property" for l in links) > 1:
+        raise ValueError("Only one public link is allowed")
+    if sum(l.kind == "backend" for l in links) > 1:
+        raise ValueError("Only one back-end link is allowed")
     return links
 
 
@@ -73,7 +73,7 @@ class ServiceCreate(BaseModel):
     public_subtitle: str = Field(default="", max_length=300)
     public_button: str = Field(default="", max_length=60)
     accent: Accent = ""
-    links: list[ServiceLinkIn] = Field(min_length=2, max_length=2)
+    links: list[ServiceLinkIn] = Field(min_length=1, max_length=2)
 
     @field_validator("links")
     @classmethod
@@ -94,7 +94,7 @@ class ServiceUpdate(BaseModel):
     public_subtitle: str | None = Field(default=None, max_length=300)
     public_button: str | None = Field(default=None, max_length=60)
     accent: Accent | None = None
-    links: list[ServiceLinkIn] | None = Field(default=None, min_length=2, max_length=2)
+    links: list[ServiceLinkIn] | None = Field(default=None, min_length=1, max_length=2)
 
     @field_validator("links")
     @classmethod
