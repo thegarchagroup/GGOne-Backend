@@ -34,6 +34,18 @@ class Settings:
     # Encryption key for saved logins (Admin → Logins). Optional; falls back to one derived from JWT_SECRET.
     CREDENTIALS_KEY: str = os.getenv("CREDENTIALS_KEY", "")
 
+    # Dropbox (Reservations roster). Keep these in .env only, never in code.
+    DROPBOX_APP_KEY: str = os.getenv("DROPBOX_APP_KEY", "")
+    DROPBOX_APP_SECRET: str = os.getenv("DROPBOX_APP_SECRET", "")
+    DROPBOX_REFRESH_TOKEN: str = os.getenv("DROPBOX_REFRESH_TOKEN", "")
+    DROPBOX_ROOT_NAMESPACE_ID: str = os.getenv("DROPBOX_ROOT_NAMESPACE_ID", "")   # team space root
+    ROSTER_DROPBOX_PATH: str = os.getenv(
+        "ROSTER_DROPBOX_PATH",
+        "/10 - cluster operations/11b. RESERVATIONS-Zubaidah/5 . HR Folder/Reservations Roster/Reservations Master Roster.xlsx",
+    )
+    ROSTER_PIN: str = os.getenv("ROSTER_PIN", "1234")
+    ROSTER_CACHE_SECONDS: int = int(os.getenv("ROSTER_CACHE_SECONDS", "300"))   # re-read Dropbox at most every 5 min
+
     CORS_ORIGINS: list[str] = _list(os.getenv("CORS_ORIGINS", "*"))
     PORT: int = int(os.getenv("PORT", "1803"))
 

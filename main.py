@@ -12,6 +12,7 @@ from routers.upload_router import router as upload_router
 from routers.admin_credential_router import router as admin_credential_router
 from routers.admin_activity_router import router as admin_activity_router
 from routers.org_chart_router import router as org_chart_router
+from routers.roster_router import router as roster_router
 from services import seed_services, upload_services
 from utils.config import settings
 
@@ -38,6 +39,7 @@ app.include_router(upload_router)
 app.include_router(admin_credential_router)
 app.include_router(admin_activity_router)
 app.include_router(org_chart_router)
+app.include_router(roster_router)
 
 # Card pictures uploaded by the admin (department + service cards)
 upload_services.ensure_dir()
