@@ -6,7 +6,7 @@ from routers.auth_router import router as auth_router
 from routers.department_router import router as department_router
 from routers.service_router import router as service_router
 from routers.admin_user_router import router as admin_user_router
-from routers.admin_department_router import router as admin_department_router
+from routers.admin_department_router impoart router as admin_department_router
 from routers.admin_service_router import router as admin_service_router
 from routers.upload_router import router as upload_router
 from routers.admin_credential_router import router as admin_credential_router
