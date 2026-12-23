@@ -46,6 +46,14 @@ class Settings:
     ROSTER_PIN: str = os.getenv("ROSTER_PIN", "1234")
     ROSTER_CACHE_SECONDS: int = int(os.getenv("ROSTER_CACHE_SECONDS", "300"))   # re-read Dropbox at most every 5 min
 
+    # On-site collateral hub (Operations): pulled from each hotel's marketing folder in the team Dropbox.
+    # Hotels as "folder number=Display name", separated by ";". The number is the start of the top-level folder name.
+    COLLATERAL_HOTELS: str = os.getenv(
+        "COLLATERAL_HOTELS", "1=The Vagabond Club;2=The Maxwell Reserve;3=The Serangoon House")
+    COLLATERAL_DIR: Path = Path(os.getenv("COLLATERAL_DIR", str(BASE_DIR / "data" / "collateral")))  # cache + settings
+    COLLATERAL_SYNC_MINUTES: int = int(os.getenv("COLLATERAL_SYNC_MINUTES", "30"))   # 0 = only manual refresh
+    COLLATERAL_TIMEZONE: str = os.getenv("COLLATERAL_TIMEZONE", "Asia/Singapore")    # when "today" starts/ends
+
     CORS_ORIGINS: list[str] = _list(os.getenv("CORS_ORIGINS", "*"))
     PORT: int = int(os.getenv("PORT", "1803"))
 
