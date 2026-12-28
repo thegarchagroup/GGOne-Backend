@@ -1,11 +1,11 @@
-"""Reservations roster (from Dropbox). Open portal, but the roster itself needs the PIN."""
+"""Rosters from Dropbox: Reservations and each hotel's master roster. Open portal, but rosters need the PIN."""
 import time
 from collections import defaultdict, deque
 
 from fastapi import APIRouter, Header, HTTPException, Request, status
 from pydantic import BaseModel
 
-from services import roster_dropbox, roster_services
+from services import property_roster_services, roster_dropbox, roster_services
 from utils.config import settings
 
 router = APIRouter(prefix="/hr/roster", tags=["Roster"])
@@ -42,5 +42,27 @@ def get_roster(request: Request, refresh: bool = False, x_roster_pin: str | None
     _check_pin(request, x_roster_pin)
     try:
         return roster_services.get_roster(force=refresh)
+    except roster_dropbox.DropboxError as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))
+
+
+# ── hotel rosters (FO, Housekeeping, Engineering, F&B, Culinary) ──
+
+@router.get("/properties")
+def list_properties(request: Request, x_roster_pin: str | None = Header(default=None)):
+    """The hotels that have a master roster (tabs on the roster page)."""
+    _check_pin(request, x_roster_pin)
+    return [{"no": h["no"], "name": h["name"]} for h in property_roster_services.hotels()]
+
+
+@router.get("/property/{no}")
+def get_property_roster(no: str, request: Request, refresh: bool = False,
+                        x_roster_pin: str | None = Header(default=None)):
+    """One hotel's roster: weeks (from 8 weeks ago), each with days, hotel numbers, departments and people."""
+    _check_pin(request, x_roster_pin)
+    try:
+        return property_roster_services.get_property_roster(no, force=refresh)
+    except KeyError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No roster for that hotel")
     except roster_dropbox.DropboxError as e:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))

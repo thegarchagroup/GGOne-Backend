@@ -46,6 +46,12 @@ class Settings:
     ROSTER_PIN: str = os.getenv("ROSTER_PIN", "1234")
     ROSTER_CACHE_SECONDS: int = int(os.getenv("ROSTER_CACHE_SECONDS", "300"))   # re-read Dropbox at most every 5 min
 
+    # Hotel rosters (HR hub → Roster): "folder number=Hotel name=text in the master roster's file name", ";" between hotels.
+    # The newest Excel file in the hotel's "7a - roster" folder whose name contains that text is used.
+    PROPERTY_ROSTERS: str = os.getenv(
+        "PROPERTY_ROSTERS",
+        "1=The Vagabond Club=use this;2=The Maxwell Reserve=master;3=The Serangoon House=use this")
+
     # On-site collateral hub (Operations): pulled from each hotel's marketing folder in the team Dropbox.
     # Hotels as "folder number=Display name", separated by ";". The number is the start of the top-level folder name.
     COLLATERAL_HOTELS: str = os.getenv(
