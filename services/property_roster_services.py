@@ -29,16 +29,17 @@ _lock = threading.Lock()
 DEPARTMENTS = [  # (key, label, words that mark the heading)
     ("fo", "Front Office", r"front\s*office|\bfo\b|reception"),
     ("hk", "Housekeeping", r"house\s*keeping|\bhskp\b|\bhk\b"),
-    ("eng", "Engineering", r"engineer|maintenance"),
+    ("eng", "Engineering", r"engin|maintenance|\beng\b"),
     ("fb", "Food & Beverage", r"food\s*&?\s*(and\s*)?beverage|\bf\s*&\s*b\b|\bfnb\b|service"),
     ("culinary", "Culinary", r"culinary|kitchen"),
     ("security", "Security", r"security"),
     ("spa", "Spa", r"\bspa\b"),
 ]
-_ESCALATION = re.compile(r"night\s*escalation|escalation", re.I)
+_ESCALATION = re.compile(r"night\s*escalation|escalation|off\s*hours", re.I)
 _METRICS = {"arrivals": r"^arrivals?", "departures": r"^departures?", "stayovers": r"^stay\s*overs?",
             "occupancy": r"^occ(upancy)?"}
-_INFO = re.compile(r"rsvp|fore?cast|forcast|projected|^pt\b|part[\s-]*tim\w*\s+(breakfast|lunch|dinner)|\bpax\b|covers", re.I)
+_INFO = re.compile(r"rsvp|fore?cast|forcast|projected|^pt\b|part[\s-]*tim\w*\s+(breakfast|lunch|dinner)|\bpax\b|covers|\bocc\b|^events?$", re.I)
+_INFO_VALUE = re.compile(r"\bpax\b|\d\s*pax|^closed$|\bX\s*\d+\s*$|\bgst\b|^ny (eve|day)$", re.I)
 _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 _SKIP_FOLDERS = re.compile(r"past|legacy|archive|template|outsourc|pdf", re.I)
 
@@ -47,20 +48,23 @@ _SKIP_FOLDERS = re.compile(r"past|legacy|archive|template|outsourc|pdf", re.I)
 
 _T_HHMM = r"(\d{1,2})[:.](\d{2})\s*(am|pm|h(?:rs?)?)?"
 _T_4 = r"(?<![\d:.])(\d{2})(\d{2})\s*(h(?:rs?)?)?(?![\d])"
-_TIME = re.compile(rf"{_T_HHMM}|{_T_4}", re.I)
+_T_H = r"(?<![\d:.])(\d{1,2})\s*(am|pm)\b"                      # 9AM, 11pm
+_TIME = re.compile(rf"{_T_HHMM}|{_T_4}|{_T_H}", re.I)
 _PROPS = {"SH": "The Serangoon House", "VB": "The Vagabond Club", "MX": "The Maxwell Reserve", "MR": "The Maxwell Reserve",
           "SERANGOON": "The Serangoon House", "VAGABOND": "The Vagabond Club", "MAXWELL": "The Maxwell Reserve"}
 _RX_PLACE = re.compile(r"\b(SH|VB|MX|MR|SERANGOON|VAGABOND|MAXWELL)\b")
 
 
-def _minutes(m: re.Match) -> int | None:
+def _minutes(m: re.Match, is_start: bool = False) -> int | None:
     if m.group(1) is not None:
         h, mi, suf = int(m.group(1)), int(m.group(2)), (m.group(3) or "").lower()
-    else:
+    elif m.group(4) is not None:
         h, mi, suf = int(m.group(4)), int(m.group(5)), (m.group(6) or "").lower()
+    else:
+        h, mi, suf = int(m.group(7)), 0, (m.group(8) or "").lower()
     if suf == "pm" and h < 12:
         h += 12
-    if suf == "am" and h == 12:
+    if suf == "am" and h == 12 and not is_start:   # "2.30PM-12AM" ends at midnight; "12.00am-21:00pm" starts at noon
         h = 0
     if h > 24 or mi > 59:
         return None
@@ -83,13 +87,17 @@ def read_cell(raw) -> dict | None:
     base = re.sub(r"\([^)]*\)", " ", up).replace("*", " ").strip()
 
     segments = []
-    times = [(m.start(), m.end(), _minutes(m)) for m in _TIME.finditer(re.sub(r"\([^)]*\)", " ", text))]
+    bare = re.sub(r"\([^)]*\)", " ", text)
+    if not _TIME.search(bare) and re.match(r"^\s*(FHC|FSC|COURSE|TRAINING|OJT)\b", up):
+        bare = text.replace("(", " ").replace(")", " ")     # "FHC (9AM-5PM)": the course times are in brackets
+    found = list(_TIME.finditer(bare))
+    times = [(m.start(), m.end(), _minutes(m, is_start=(k % 2 == 0))) for k, m in enumerate(found)]
     times = [t for t in times if t[2] is not None]
     i = 0
     while i < len(times):
         start = times[i][2]
         if i + 1 < len(times):
-            between = re.sub(r"\([^)]*\)", " ", text)[times[i][1]:times[i + 1][0]]
+            between = bare[times[i][1]:times[i + 1][0]]
             if re.fullmatch(r"\s*(-|–|—|to)\s*", between, re.I):
                 end = times[i + 1][2]
                 if end <= start:
@@ -102,9 +110,11 @@ def read_cell(raw) -> dict | None:
 
     pm = _RX_PLACE.search(up)
     place = _PROPS[pm.group(1)] if pm else None
-    if segments:
+    if segments and re.match(r"^(FHC|FSC|COURSE|TRAINING|OJT)\b", base):
+        kind = "training"
+    elif segments:
         kind = "shift"
-    elif re.match(r"^(OFF|C/OFF|DAY OFF)\b", base):
+    elif re.match(r"^(OFF|C/OFF|DAY OFF|RDO|REST|RD)\b", base):
         kind = "off"
     elif re.match(r"^(PH\s*OIL|OIL)", base):
         kind = "oil"
@@ -114,18 +124,26 @@ def read_cell(raw) -> dict | None:
         kind = "mc"
     elif re.match(r"^(AL\d*|UL|UPL|NPL|CCL\s*\d*|CL|LEAVE)\b", base):
         kind = "leave"
-    elif pm and pm.start() == 0:
+    elif pm and (pm.start() == 0 or re.match(r"^AT\s", base)):
         kind = "away"
-    elif re.search(r"COURSE|TRAINING|OJT|\bERT\b", base):
+    elif re.search(r"COURSE|TRAINING|OJT|\bERT\b|\bFHC\b", base):
         kind = "training"
+    elif re.match(r"^NIGHT\s*SHIFT", base):
+        kind, segments = "shift", [[22 * 60, None]]       # "Night Shift" with no times: show as from 22:00
     else:
         kind = "other"
+    if kind == "off" and re.match(r"^(RDO|REST|RD)\b", base):
+        notes.insert(0, "Rest day")
     label = {"off": "Off", "ph": "Public holiday", "oil": "Off in lieu", "mc": "Medical leave", "training": "Training",
              "leave": "Annual leave" if base.startswith("AL") else ("Childcare leave" if base.startswith("CCL") else "Leave")}.get(kind)
-    extra = re.sub(r"^(C/OFF|DAY OFF|OFF|PH\s*OIL|OIL|PH|MC|ML|HL|AL\d*|UL|UPL|NPL|CCL\s*\d*|CL|LEAVE|SH|VB|MX|MR|SERANGOON|VAGABOND|MAXWELL)\b",
+    extra = re.sub(r"^(AT\s+)?(RDO|REST|RD|C/OFF|DAY OFF|OFF|PH\s*OIL|OIL|PH|MC|ML|HL|AL\d*|UL|UPL|NPL|CCL\s*\d*|CL|LEAVE|SH|VB|MX|MR|SERANGOON|VAGABOND|MAXWELL)\b",
                    "", base).strip(" -/")
+    if kind == "away":
+        extra = _RX_PLACE.sub("", extra).replace("AT ", "").strip(" -/")
+    if segments:
+        notes = [n for n in notes if not _TIME.search(n)]   # "FHC (9AM-5PM)": the times are already shown
     if kind in ("ph", "off", "oil", "leave", "mc", "away") and extra:
-        notes.insert(0, extra.title())                     # "PH Xmas" -> note "Xmas", "VB HALF DAY" -> "Half Day"
+        notes.insert(0, extra if len(extra) <= 3 else extra.title())                     # "PH Xmas" -> note "Xmas", "VB HALF DAY" -> "Half Day"
     return {"text": text, "kind": kind, "segments": segments, "label": label, "place": place,
             "note": ", ".join(n if len(n) <= 4 else (n.title() if n.isupper() else n) for n in notes), "star": star}
 
@@ -137,6 +155,13 @@ def _as_date(v) -> date | None:
         return v.date()
     if isinstance(v, date):
         return v
+    if isinstance(v, str):                                  # "31/12/2026 \nNEW YEAR EVE"
+        m = re.match(r"\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b", v)
+        if m:
+            try:
+                return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+            except ValueError:
+                return None
     return None
 
 
@@ -148,16 +173,23 @@ def _person(label: str) -> dict:
     """'Patricia (FOM)' / 'Muru\\n83709864' / 'Omar     88663761' -> name, role, phone."""
     raw = re.sub(r"\s+", " ", label).strip()
     phone = None
-    m = re.search(r"(\+?\d[\d ]{6,}\d)", raw)
+    m = re.search(r"(?:\bHP\s*:?\s*)?(\+?\d[\d ]{6,}\d)", raw, re.I)
     if m:
         phone = re.sub(r"\D", "", m.group(1))
         raw = (raw[:m.start()] + raw[m.end():]).strip()
     role = None
     r = re.search(r"\(([^)]*)\)", raw)
-    if r:
+    if r and r.group(1).strip():
         role = r.group(1).strip()
-        raw = (raw[:r.start()] + raw[r.end():]).strip()
-    return {"name": raw.strip(" -,"), "role": role, "phone": phone}
+    raw = re.sub(r"\([^)]*\)?", "", raw).strip()
+    m = re.match(r"^([A-Z][A-Z&/.]{1,7}(?:\s[A-Z]{2,4})?)\s*[-:]\s*(.+)$", raw)       # "AFOM - Azraei", "GG RA: RAVANES"
+    if m:
+        role, raw = (f"{m.group(1)} · {role}" if role else m.group(1)), m.group(2)
+    else:
+        m = re.match(r"^(.+?)\s*-\s*([A-Z]{2,7}(?:\s[A-Z]{2,5})?)$", raw)          # "Iman -SNR SUP", "Vimalan -GSE"
+        if m:
+            raw, role = m.group(1), (f"{m.group(2)} · {role}" if role else m.group(2))
+    return {"name": raw.strip(" -,:"), "role": role, "phone": phone}
 
 
 def _dept_of(label: str) -> tuple[str, str] | None:
@@ -191,6 +223,15 @@ def parse_sheet(ws) -> dict | None:
     week = {"monday": (days[0] - timedelta(days=days[0].weekday())).isoformat(),
             "days": [d.isoformat() for d in days[:7]], "metrics": {}, "departments": [], "notes": []}
     dept = None
+    group = None
+    # a department heading above the date row (Maxwell: "Front Office Roster" in A1)
+    for r in rows[:hrow]:
+        lab = _txt(r[namecol] if len(r) > namecol else None) or _txt(r[0] if r else None)
+        dd = _dept_of(lab) if lab else None
+        if dd:
+            dept = {"key": dd[0], "label": dd[1], "people": [], "info": []}
+    if dept:
+        week["departments"].append(dept)
     for r in rows[hrow + 1:]:
         r = r + [None] * (max(daycols) + 2 - len(r))
         label = _txt(r[namecol])
@@ -200,13 +241,18 @@ def parse_sheet(ws) -> dict | None:
         has_values = any(t for t in texts)
         if not label and not has_values:
             continue
-        if label.lower().rstrip(":") in _WEEKDAYS:
-            continue
+        if label.lower().rstrip(":") in _WEEKDAYS or sum(1 for c in cells if _as_date(c)) >= 3 \
+                or (has_values and all(t.lower()[:3] in {w[:3] for w in _WEEKDAYS} for t in texts if t)):
+            continue                                       # repeated date / weekday rows inside the tab
         # hotel numbers
         mkey = next((k for k, rx in _METRICS.items() if re.match(rx, label, re.I)), None)
-        if mkey and dept is None:
+        if mkey and not week["metrics"].get(mkey) and not (dept and dept["people"]):
             vals = []
             for c in cells:
+                try:
+                    c = float(str(c).strip().rstrip("%")) if c not in (None, "") and not isinstance(c, (int, float)) else c
+                except ValueError:
+                    c = None
                 if isinstance(c, (int, float)) and not isinstance(c, bool):
                     vals.append(round(c * 100) if mkey == "occupancy" and c <= 1.5 else round(c, 1))
                 else:
@@ -215,22 +261,37 @@ def parse_sheet(ws) -> dict | None:
             continue
         # night escalation / contact lines
         joined = " ".join(t for t in texts if t)
-        if _ESCALATION.search(label) or re.search(r"complaint", joined, re.I):
-            line = (joined if _ESCALATION.search(label) else f"{label}: {joined}").strip(" :")
+        if _ESCALATION.search(label) or re.search(r"complaint|emergency call", joined, re.I):
+            heading_only = re.fullmatch(r"\s*(night\s*)?escalation\s*:?\s*", label, re.I)
+            who = re.sub(r"\s*-?\s*\(?off\s*hours\)?", "", label, flags=re.I).strip(" -:")
+            line = (joined if heading_only or not who else f"{who}: {joined}").strip(" :")
             if line:
                 week["notes"].append(line)
             continue
         # department heading
         d = _dept_of(label) if label and (label.isupper() or not has_values) else None
+        if d and dept and dept["key"] == d[0] and dept["people"] and not has_values:
+            group = label.title() if label.isupper() and len(label) > 3 else label
+            continue
         if d and not any(read_cell(c) and read_cell(c)["kind"] == "shift" for c in cells):
-            dept = {"key": d[0], "label": d[1], "people": [], "info": []}
-            week["departments"].append(dept)
+            if not (dept and dept["key"] == d[0] and not dept["people"]):
+                dept = {"key": d[0], "label": d[1], "people": [], "info": []}
+                week["departments"].append(dept)
+            group = None
             continue
         if dept is None or not label:
             continue
+        if not has_values:                                 # sub-heading: "Receptionists", "GSE", "POLO BAR"
+            group = label.title() if label.isupper() and len(label) > 3 else label
+            continue
         # information rows (RSVP forecast, part-timer counts)
         numeric = all(t == "" or isinstance(c, (int, float)) for c, t in zip(cells, texts))
-        if _INFO.search(label) or (numeric and has_values):
+        infoish = sum(1 for t in texts if t and _INFO_VALUE.search(t)) >= max(1, sum(1 for t in texts if t) // 2)
+        if _INFO.search(label) or (numeric and has_values) or infoish:
+            if group and not _INFO.search(label):
+                label = f"{group} · {label}"
+            dept["info"].append({"label": label, "values": [t or None for t in texts]})
+            continue
             dept["info"].append({"label": label, "values": [t or None for t in texts]})
             continue
         if label.isupper() and not has_values and len(label) > 3:
@@ -238,9 +299,14 @@ def parse_sheet(ws) -> dict | None:
         person = _person(label)
         if not person["name"]:
             continue
+        if person["name"].isupper() and len(person["name"]) > 3:
+            person["name"] = person["name"].title()          # "HITESH" -> "Hitesh"
+        person["group"] = group
         shifts = [read_cell(c) for c in cells]
         hrs = []
         for h in hours:
+            if isinstance(h, str) and re.fullmatch(r"\s*\d+(\.\d+)?\s*", h):
+                h = float(h)
             if isinstance(h, (int, float)) and not isinstance(h, bool):
                 hrs.append(round(float(h), 2))
             elif hasattr(h, "hour"):                       # 09:30 typed as a time
@@ -267,9 +333,16 @@ def parse_workbook(data: bytes, keep_from: date | None = None) -> dict:
         w = parse_sheet(ws)
         if not w or (keep_from and w["monday"] < keep_from.isoformat()):
             continue
-        if w["monday"] in weeks:                           # two tabs for one week: keep the first (left-most)
-            continue
         w["tab"] = ws.title
+        if w["monday"] in weeks:                           # two tabs for one week
+            old = weeks[w["monday"]]
+            day = str(int(w["days"][0][8:]))
+            names_day = lambda t: bool(re.search(rf"(?<!\d){day}(?!\d)", t))
+            keep, drop = (w, old) if names_day(w["tab"]) and not names_day(old["tab"]) else (old, w)
+            keep.setdefault("warnings", []).append(
+                f"Two tabs hold this week: “{keep['tab']}” (shown) and “{drop['tab']}”. Delete or fix the other one.")
+            weeks[w["monday"]] = keep
+            continue
         weeks[w["monday"]] = w
     wb.close()
     return {"weeks": dict(sorted(weeks.items()))}

@@ -50,7 +50,13 @@ class Settings:
     # The newest Excel file in the hotel's "7a - roster" folder whose name contains that text is used.
     PROPERTY_ROSTERS: str = os.getenv(
         "PROPERTY_ROSTERS",
-        "1=The Vagabond Club=use this;2=The Maxwell Reserve=master;3=The Serangoon House=use this")
+        "1=The Vagabond Club=use this;2=The Maxwell Reserve=use this;3=The Serangoon House=use this")
+
+    # HR documents from Dropbox: published SOPs (HR → SOP) and the weekly org charts (the HR sub-folder, "org chart" in the name)
+    SOP_DROPBOX_PATH: str = os.getenv(
+        "SOP_DROPBOX_PATH", "/10 - cluster operations/10. sop - notices - job aids/1. SOPs_Garcha Group Published on Infotech")
+    HR_DOCS_DIR: Path = Path(os.getenv("HR_DOCS_DIR", str(BASE_DIR / "data" / "hr_docs")))   # cached files and page pictures
+    HR_DOCS_CACHE_SECONDS: int = int(os.getenv("HR_DOCS_CACHE_SECONDS", "600"))              # re-read the folder every 10 min
 
     # On-site collateral hub (Operations): pulled from each hotel's marketing folder in the team Dropbox.
     # Hotels as "folder number=Display name", separated by ";". The number is the start of the top-level folder name.

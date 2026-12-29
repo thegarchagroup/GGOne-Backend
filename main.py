@@ -14,6 +14,7 @@ from routers.admin_activity_router import router as admin_activity_router
 from routers.org_chart_router import router as org_chart_router
 from routers.roster_router import router as roster_router
 from routers.collateral_router import router as collateral_router
+from routers.hr_docs_router import router as hr_docs_router
 from services import collateral_services, seed_services, upload_services
 from utils.config import settings
 
@@ -42,6 +43,7 @@ app.include_router(admin_activity_router)
 app.include_router(org_chart_router)
 app.include_router(roster_router)
 app.include_router(collateral_router)
+app.include_router(hr_docs_router)
 
 # Card pictures uploaded by the admin (department + service cards)
 upload_services.ensure_dir()
